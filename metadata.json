@@ -1,0 +1,6 @@
+{
+  "name": "KitLauncher",
+  "description": "Лёгкий и быстрый домашний лаунчер в стиле Android 4.4 KitKat с полной поддержкой API 19 (KitKat) и современных версий Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
