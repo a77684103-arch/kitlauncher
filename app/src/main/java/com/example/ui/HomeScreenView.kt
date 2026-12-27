@@ -25,6 +25,8 @@ import com.example.model.AppEntry
 import com.example.model.ClockStyle
 import com.example.model.FolderData
 import com.example.model.IconStyle
+import com.example.model.LauncherStyle
+import com.example.model.SpringStiffness
 import com.example.model.WallpaperMode
 
 /**
@@ -46,6 +48,7 @@ class HomeScreenView(
     var onClockClick: (() -> Unit)? = null
     var onMusicClick: (() -> Unit)? = null
     var onAppClick: ((AppEntry) -> Unit)? = null
+    var onAppClickFromView: ((AppEntry, View?) -> Unit)? = null
     var onAppLongClick: ((AppEntry, Boolean, Int) -> Unit)? = null
     var onFolderClick: ((FolderData) -> Unit)? = null
     var onFolderLongClick: ((FolderData) -> Unit)? = null
@@ -354,15 +357,16 @@ class HomeScreenView(
             isFocusable = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                KitCompat.dp(context, 48)
+                KitCompat.dp(context, 52)
             )
-            setPadding(KitCompat.dp(context, 16), 0, KitCompat.dp(context, 4), 0)
+            setPadding(KitCompat.dp(context, 18), 0, KitCompat.dp(context, 4), 0)
             setOnClickListener { onSearchClick?.invoke() }
+            KitSpring.attachPressSpring(this, 0.96f) { prefs.springStiffness }
         }
         searchLabel = TextView(context).apply {
-            text = context.getString(R.string.app_name)
+            text = context.getString(R.string.pixel_search_hint)
             setTextColor(0xF2F3E8FF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             typeface = KitCompat.regularTypeface()
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -371,7 +375,7 @@ class HomeScreenView(
         searchIconView = ImageView(context).apply {
             val sz = KitCompat.dp(context, 20)
             layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
-                rightMargin = KitCompat.dp(context, 6)
+                rightMargin = KitCompat.dp(context, 10)
             }
         }
         settingsIconView = ImageView(context).apply {
@@ -386,12 +390,12 @@ class HomeScreenView(
             layoutParams = LinearLayout.LayoutParams(sz, sz)
             addView(settingsIconView)
             setOnClickListener { onSettingsClick?.invoke() }
+            KitSpring.attachPressSpring(this, 0.88f) { prefs.springStiffness }
         }
-        searchBar.addView(searchLabel)
         searchBar.addView(searchIconView)
+        searchBar.addView(searchLabel)
         searchBar.addView(settingsBtn)
         searchWrapper.addView(searchBar)
-        contentColumn.addView(searchWrapper)
 
         // 5. Clock card with static electric violet lightning corner arcs
         clockCardBg = LightningCardFrameDrawable(
@@ -413,6 +417,7 @@ class HomeScreenView(
             )
             KitCompat.setBackgroundCompat(this, clockCardBg)
             setOnClickListener { onClockClick?.invoke() }
+            KitSpring.attachPressSpring(this, 0.97f) { prefs.springStiffness }
         }
 
         val badgeRow = LinearLayout(context).apply {
@@ -766,6 +771,7 @@ class HomeScreenView(
                         KitCompat.createRippleOrSelector(context, null, cornerRadiusDp = 30f, highlightColor = 0x44E9D5FF)
                     )
                     setOnClickListener { onAllAppsClick?.invoke() }
+                    KitSpring.attachPressSpring(this, 0.87f) { prefs.springStiffness }
                 }
                 dockCard.addView(allAppsBtn)
             } else {
@@ -780,6 +786,7 @@ class HomeScreenView(
         }
         dockWrapper.addView(dockCard)
         contentColumn.addView(dockWrapper)
+        contentColumn.addView(searchWrapper)
 
         val dm = context.resources.displayMetrics
         applyLayoutMode(landscape = dm.widthPixels > dm.heightPixels * 1.15f)
@@ -997,30 +1004,85 @@ class HomeScreenView(
         }
     }
 
+    /** Smoothly drives API 31+ backdrop blur & subtle zoom on desktop while drawer/overlay opens. */
+    fun setBackdropBlurProgress(progress: Float) {
+        val p = progress.coerceIn(0f, 1f)
+        KitSpring.applyBackdropBlur(wallpaperView, p * KitCompat.dpF(context, 18f))
+        val scale = 1f + p * 0.045f
+        wallpaperView.scaleX = scale
+        wallpaperView.scaleY = scale
+        outerWrapper.alpha = (1f - p * 0.28f).coerceIn(0.68f, 1f)
+        outerWrapper.scaleX = 1f - p * 0.04f
+        outerWrapper.scaleY = 1f - p * 0.04f
+    }
+
     fun applyAppearance() {
         val preset = prefs.activeTheme
+        val style = prefs.launcherStyle
+        val isGlass = style == LauncherStyle.N1X_GLASS
+        val isLight = style == LauncherStyle.PIXEL_LIGHT
         val accent = preset.color
-        val rimColor = KitCompat.withAlpha(accent, 0x88)
-        val glassFill = KitCompat.withAlpha(preset.bgSurface, 0x7A)
+        val rimColor = when {
+            isGlass -> KitCompat.withAlpha(accent, 0x88)
+            isLight -> 0x1A000000
+            else -> KitCompat.withAlpha(0xFFFFFFFF.toInt(), 0x18)
+        }
+        val pillFill = when {
+            isGlass -> KitCompat.withAlpha(preset.bgSurface, 0x82)
+            isLight -> 0xF2FFFFFF.toInt()
+            else -> 0xE622202B.toInt()
+        }
+        val inkColor = if (isLight) 0xFF1D1B20.toInt() else 0xFFF3E8FF.toInt()
+        val mutedInk = if (isLight) 0xCC49454F.toInt() else 0xD0E6E1E5.toInt()
 
+        // Full-pill bottom Search Bar (28dp radius)
         val pillBg = KitCompat.createRoundRectDrawable(
-            fillColor = glassFill,
-            cornerRadiusPx = KitCompat.dpF(context, 24f),
-            strokeWidthPx = KitCompat.dp(context, 1.2f).coerceAtLeast(1),
+            fillColor = pillFill,
+            cornerRadiusPx = KitCompat.dpF(context, 28f),
+            strokeWidthPx = KitCompat.dp(context, if (isGlass) 1.2f else 0.8f).coerceAtLeast(1),
             strokeColor = rimColor
         )
         KitCompat.setBackgroundCompat(
             searchBar,
-            KitCompat.createRippleOrSelector(context, pillBg, cornerRadiusDp = 24f)
+            KitCompat.createRippleOrSelector(context, pillBg, cornerRadiusDp = 28f)
         )
-        searchIconView.setImageDrawable(VectorIconDrawable(KitIcon.SEARCH, 0xEEF3E8FF.toInt()))
+        KitCompat.setElevationCompat(searchBar, KitCompat.dpF(context, if (isGlass) 4f else 6f))
+        searchLabel.setTextColor(mutedInk)
+        searchLabel.text = context.getString(R.string.pixel_search_hint)
+        searchIconView.setImageDrawable(VectorIconDrawable(KitIcon.SEARCH, if (isGlass) accent else mutedInk))
         settingsIconView.setImageDrawable(VectorIconDrawable(KitIcon.SETTINGS, accent))
         KitCompat.setBackgroundCompat(
             settingsBtn,
             KitCompat.createRippleOrSelector(context, null, cornerRadiusDp = 24f)
         )
 
-        clockCardBg.setTheme(accent, preset.bgSurface)
+        // Top At a Glance zone: clean airy Pixel OS typography vs N1x Glass lightning card
+        if (isGlass) {
+            clockCard.gravity = Gravity.CENTER_HORIZONTAL
+            clockBadge.visibility = View.VISIBLE
+            clockCardBg.setTheme(accent, preset.bgSurface)
+            KitCompat.setBackgroundCompat(clockCard, clockCardBg)
+            hourText.setTextColor(0xFFF3E8FF.toInt())
+            colonText.setTextColor(0xFFE9D5FF.toInt())
+            minText.setTextColor(0xFFF3E8FF.toInt())
+            dateText.setTextColor(0xE8E9D5FF.toInt())
+            statusText.setTextColor(0xE8E9D5FF.toInt())
+        } else {
+            // Pixel OS clean At a Glance card — generous air, no boxy border, strong wallpaper legibility
+            clockCard.gravity = Gravity.START
+            clockBadge.visibility = View.GONE
+            KitCompat.setBackgroundCompat(clockCard, null)
+            hourText.setTextColor(Color.WHITE)
+            colonText.setTextColor(0xEEFFFFFF.toInt())
+            minText.setTextColor(Color.WHITE)
+            dateText.setTextColor(0xF5FFFFFF.toInt())
+            statusText.setTextColor(0xF0FFFFFF.toInt())
+            hourText.setShadowLayer(14f, 0f, 3f, 0x99000000.toInt())
+            colonText.setShadowLayer(12f, 0f, 3f, 0x88000000.toInt())
+            minText.setShadowLayer(14f, 0f, 3f, 0x99000000.toInt())
+            dateText.setShadowLayer(10f, 0f, 2f, 0xAA000000.toInt())
+            statusText.setShadowLayer(8f, 0f, 2f, 0xAA000000.toInt())
+        }
         statusIcon.setImageDrawable(VectorIconDrawable(KitIcon.CLOUD_BOLT, accent))
 
         if (prefs.clockStyle == ClockStyle.KITKAT_THIN) {
@@ -1038,12 +1100,12 @@ class HomeScreenView(
             KitCompat.createRippleOrSelector(
                 context,
                 KitCompat.createRoundRectDrawable(
-                    fillColor = glassFill,
-                    cornerRadiusPx = KitCompat.dpF(context, 16f),
+                    fillColor = pillFill,
+                    cornerRadiusPx = KitCompat.dpF(context, 24f),
                     strokeWidthPx = KitCompat.dp(context, 1),
                     strokeColor = rimColor
                 ),
-                cornerRadiusDp = 16f
+                cornerRadiusDp = 24f
             )
         )
 
@@ -1051,35 +1113,38 @@ class HomeScreenView(
         KitCompat.setBackgroundCompat(
             monitorBar,
             KitCompat.createRoundRectDrawable(
-                fillColor = glassFill,
-                cornerRadiusPx = KitCompat.dpF(context, 16f),
-                strokeWidthPx = KitCompat.dp(context, 1.2f).coerceAtLeast(1),
+                fillColor = pillFill,
+                cornerRadiusPx = KitCompat.dpF(context, 24f),
+                strokeWidthPx = KitCompat.dp(context, if (isGlass) 1.2f else 0.8f).coerceAtLeast(1),
                 strokeColor = rimColor
             )
         )
+        monitorText.setTextColor(inkColor)
         waveDrawable.setTintColor(accent)
-        musicBarsDrawable.setTintColor(0xE8E9D5FF.toInt())
+        musicBarsDrawable.setTintColor(if (isLight) 0xCC1D1B20.toInt() else 0xE8E9D5FF.toInt())
         musicIcon.setImageDrawable(VectorIconDrawable(KitIcon.MUSIC, accent))
         val musicBg = KitCompat.createRoundRectDrawable(
-            fillColor = KitCompat.withAlpha(accent, 0x24),
-            cornerRadiusPx = KitCompat.dpF(context, 18f),
+            fillColor = KitCompat.withAlpha(accent, if (isLight) 0x20 else 0x28),
+            cornerRadiusPx = KitCompat.dpF(context, 22f),
             strokeWidthPx = KitCompat.dp(context, 1),
             strokeColor = KitCompat.withAlpha(accent, 0x80)
         )
         KitCompat.setBackgroundCompat(
             musicPill,
-            KitCompat.createRippleOrSelector(context, musicBg, cornerRadiusDp = 18f)
+            KitCompat.createRippleOrSelector(context, musicBg, cornerRadiusDp = 22f)
         )
 
+        // Floating pill dock (30dp radius)
         KitCompat.setBackgroundCompat(
             dockCard,
             KitCompat.createRoundRectDrawable(
-                fillColor = KitCompat.withAlpha(preset.bgSurface, 0x88),
-                cornerRadiusPx = KitCompat.dpF(context, 20f),
-                strokeWidthPx = KitCompat.dp(context, 1.2f).coerceAtLeast(1),
+                fillColor = pillFill,
+                cornerRadiusPx = KitCompat.dpF(context, 30f),
+                strokeWidthPx = KitCompat.dp(context, if (isGlass) 1.2f else 0.8f).coerceAtLeast(1),
                 strokeColor = rimColor
             )
         )
+        KitCompat.setElevationCompat(dockCard, KitCompat.dpF(context, if (isGlass) 4f else 8f))
         allAppsDrawable.setAccent(accent)
 
         val wpMode = prefs.wallpaperMode
@@ -1491,10 +1556,35 @@ class HomeScreenView(
         itemKey: String,
         onTapFallbackLongPress: () -> Unit
     ) {
+        var pressHandle: KitSpring.Handle? = null
         cell.setOnTouchListener { _, ev ->
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-                lastTouchScreenX = ev.rawX
-                lastTouchScreenY = ev.rawY
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastTouchScreenX = ev.rawX
+                    lastTouchScreenY = ev.rawY
+                    pressHandle?.cancel()
+                    pressHandle = KitSpring.animate(
+                        from = tileFrame.scaleX,
+                        to = 0.90f,
+                        config = com.example.model.SpringStiffness.SNAPPY,
+                        onUpdate = { s ->
+                            tileFrame.scaleX = s
+                            tileFrame.scaleY = s
+                        }
+                    )
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    pressHandle?.cancel()
+                    pressHandle = KitSpring.animate(
+                        from = tileFrame.scaleX,
+                        to = 1f,
+                        config = prefs.springStiffness,
+                        onUpdate = { s ->
+                            tileFrame.scaleX = s
+                            tileFrame.scaleY = s
+                        }
+                    )
+                }
             }
             false
         }
@@ -1831,6 +1921,14 @@ class HomeScreenView(
                 onAppLongClick?.invoke(entry, false, -1)
             }
         }
+        cell.setOnClickListener {
+            if (multiSelectMode) {
+                toggleSelection(storedKey)
+            } else {
+                val cb = onAppClickFromView
+                if (cb != null) cb(entry, tileFrame) else onAppClick?.invoke(entry)
+            }
+        }
         return cell
     }
 
@@ -1841,6 +1939,7 @@ class HomeScreenView(
         val opacity = prefs.tileOpacityPercent
         val tileSz = KitCompat.dp(context, prefs.iconSizePreset.iconDp.coerceAtMost(46) + 2)
         val innerPad = KitCompat.dp(context, 5)
+        val isGlass = prefs.launcherStyle == LauncherStyle.N1X_GLASS
 
         for (i in 0 until LauncherPrefs.DOCK_APP_SLOTS) {
             val container = dockSlotContainers[i] ?: continue
@@ -1857,11 +1956,6 @@ class HomeScreenView(
                     this,
                     KitCompat.createRippleOrSelector(context, null, cornerRadiusDp = radiusDp, highlightColor = 0x38E9D5FF)
                 )
-                setOnClickListener { onAppClick?.invoke(entry) }
-                setOnLongClickListener {
-                    onAppLongClick?.invoke(entry, true, i)
-                    true
-                }
             }
             val tile = FrameLayout(context).apply {
                 layoutParams = LayoutParams(tileSz, tileSz, Gravity.CENTER)
@@ -1873,7 +1967,7 @@ class HomeScreenView(
                         accent,
                         cornerRadiusDp = radiusDp,
                         opacityPercent = opacity,
-                        darkGlass = true,
+                        darkGlass = isGlass || prefs.launcherStyle == LauncherStyle.PIXEL_DARK,
                         darkSurfaceColor = prefs.activeTheme.bgSurface
                     )
                 )
@@ -1886,6 +1980,15 @@ class HomeScreenView(
             loadIconInto(entry, iconView, tileSz)
             tile.addView(iconView)
             slotBtn.addView(tile)
+            slotBtn.setOnClickListener {
+                val cb = onAppClickFromView
+                if (cb != null) cb(entry, tile) else onAppClick?.invoke(entry)
+            }
+            slotBtn.setOnLongClickListener {
+                onAppLongClick?.invoke(entry, true, i)
+                true
+            }
+            KitSpring.attachPressSpring(slotBtn, 0.88f) { prefs.springStiffness }
             container.addView(slotBtn)
         }
     }

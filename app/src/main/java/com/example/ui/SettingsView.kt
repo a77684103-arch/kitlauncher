@@ -30,6 +30,8 @@ import com.example.model.DrawerTheme
 import com.example.model.GridPreset
 import com.example.model.IconSizePreset
 import com.example.model.IconStyle
+import com.example.model.LauncherStyle
+import com.example.model.SpringStiffness
 import com.example.model.WallpaperMode
 
 /**
@@ -63,6 +65,7 @@ class SettingsView(
     var onImportBackupFile: (() -> Unit)? = null
     var onResetDefaults: (() -> Unit)? = null
     var onReplaceSystemAppsChanged: ((Boolean) -> Unit)? = null
+    var onAdaptiveColorChanged: ((Boolean) -> Unit)? = null
 
     private var replacedSummary: String = ""
     private var activeTab: SettingsTab = SettingsTab.ALL
@@ -234,11 +237,11 @@ class SettingsView(
                 minimumHeight = KitCompat.dp(context, 48)
                 setPadding(KitCompat.dp(context, 14), 0, KitCompat.dp(context, 14), 0)
                 val bg = if (active) {
-                    KitCompat.createRoundRectDrawable(accent, KitCompat.dpF(context, 14f))
+                    KitCompat.createRoundRectDrawable(accent, KitCompat.dpF(context, 24f))
                 } else {
-                    KitCompat.createRoundRectDrawable(cardColor, KitCompat.dpF(context, 14f), KitCompat.dp(context, 1), strokeColor)
+                    KitCompat.createRoundRectDrawable(cardColor, KitCompat.dpF(context, 24f), KitCompat.dp(context, 1), strokeColor)
                 }
-                KitCompat.setBackgroundCompat(this, KitCompat.createRippleOrSelector(context, bg, cornerRadiusDp = 14f))
+                KitCompat.setBackgroundCompat(this, KitCompat.createRippleOrSelector(context, bg, cornerRadiusDp = 24f))
                 layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, KitCompat.dp(context, 48)).apply {
                     rightMargin = KitCompat.dp(context, 8)
                 }
@@ -360,7 +363,7 @@ class SettingsView(
                 this,
                 KitCompat.createRoundRectDrawable(
                     KitCompat.withAlpha(accent, 0x24),
-                    KitCompat.dpF(context, 16f),
+                    KitCompat.dpF(context, 24f),
                     KitCompat.dp(context, 1),
                     KitCompat.withAlpha(accent, 0x77)
                 )
@@ -475,6 +478,37 @@ class SettingsView(
 
     private fun buildAppearanceCard(accent: Int, cardColor: Int, strokeColor: Int): View {
         val lookCard = createCard(cardColor, strokeColor)
+        lookCard.addView(createOptionRow(
+            context.getString(R.string.settings_launcher_style),
+            listOf(
+                context.getString(R.string.style_pixel_light),
+                context.getString(R.string.style_pixel_dark),
+                context.getString(R.string.style_n1x_glass)
+            ),
+            LauncherStyle.values().indexOf(prefs.launcherStyle),
+            accent
+        ) { idx ->
+            prefs.launcherStyle = LauncherStyle.values()[idx]
+            onSettingsChanged?.invoke()
+            rebuild()
+        })
+        lookCard.addView(createDivider())
+        lookCard.addView(createSpringStiffnessRow(accent))
+        lookCard.addView(createDivider())
+        lookCard.addView(createSwitchRowWithSubtitle(
+            context.getString(R.string.settings_adaptive_wp_color),
+            context.getString(R.string.settings_adaptive_wp_desc),
+            prefs.adaptiveWallpaperColor
+        ) { checked ->
+            prefs.adaptiveWallpaperColor = checked
+            if (checked) {
+                prefs.useCustomAccent = false
+            }
+            onAdaptiveColorChanged?.invoke(checked)
+            onSettingsChanged?.invoke()
+            rebuild()
+        })
+        lookCard.addView(createDivider())
         lookCard.addView(createTileSlidersBlock(accent))
         lookCard.addView(createDivider())
         lookCard.addView(createOptionRow(
@@ -526,6 +560,103 @@ class SettingsView(
         lookCard.addView(createDivider())
         lookCard.addView(createAccentRow())
         return lookCard
+    }
+
+    private fun createSpringStiffnessRow(accent: Int): View {
+        val wrapper = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(KitCompat.dp(context, 16), KitCompat.dp(context, 14), KitCompat.dp(context, 16), KitCompat.dp(context, 14))
+        }
+        val headerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = KitCompat.dp(context, 10)
+            }
+        }
+        headerRow.addView(TextView(context).apply {
+            text = context.getString(R.string.settings_spring_stiffness)
+            setTextColor(0xFFF3E8FF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = KitCompat.regularTypeface()
+            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = KitCompat.dp(context, 8)
+            }
+        })
+        val fgTest = if (isLightColor(accent)) 0xFF0E0718.toInt() else Color.WHITE
+        val testBtn = TextView(context).apply {
+            text = context.getString(R.string.spring_test)
+            setTextColor(fgTest)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = KitCompat.boldTypeface()
+            gravity = Gravity.CENTER
+            maxLines = 1
+            isClickable = true
+            isFocusable = true
+            minimumWidth = KitCompat.dp(context, 48)
+            minimumHeight = KitCompat.dp(context, 48)
+            setPadding(KitCompat.dp(context, 14), 0, KitCompat.dp(context, 14), 0)
+            KitCompat.setBackgroundCompat(
+                this,
+                KitCompat.createRippleOrSelector(
+                    context,
+                    KitCompat.createRoundRectDrawable(accent, KitCompat.dpF(context, 24f)),
+                    cornerRadiusDp = 24f
+                )
+            )
+            setOnClickListener { v -> KitSpring.pulse(v, prefs.springStiffness) }
+        }
+        headerRow.addView(testBtn)
+        wrapper.addView(headerRow)
+
+        val options = listOf(
+            context.getString(R.string.spring_soft),
+            context.getString(R.string.spring_pixel),
+            context.getString(R.string.spring_snappy)
+        )
+        val selectedIndex = SpringStiffness.values().indexOf(prefs.springStiffness)
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        options.forEachIndexed { idx, label ->
+            val selected = idx == selectedIndex
+            val bgColor = if (selected) accent else 0x22C084FC
+            val fgColor = if (selected && isLightColor(accent)) 0xFF0E0718.toInt() else 0xFFF3E8FF.toInt()
+            val pill = TextView(context).apply {
+                text = label
+                setTextColor(fgColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = if (selected) KitCompat.boldTypeface() else KitCompat.regularTypeface()
+                gravity = Gravity.CENTER
+                maxLines = 1
+                isClickable = true
+                isFocusable = true
+                minimumHeight = KitCompat.dp(context, 48)
+                setPadding(KitCompat.dp(context, 6), 0, KitCompat.dp(context, 6), 0)
+                KitCompat.setBackgroundCompat(
+                    this,
+                    KitCompat.createRippleOrSelector(
+                        context,
+                        KitCompat.createRoundRectDrawable(bgColor, KitCompat.dpF(context, 20f)),
+                        cornerRadiusDp = 20f
+                    )
+                )
+                layoutParams = LayoutParams(0, KitCompat.dp(context, 48), 1f).apply {
+                    if (idx > 0) leftMargin = KitCompat.dp(context, 6)
+                }
+                setOnClickListener {
+                    val chosen = SpringStiffness.values()[idx]
+                    prefs.springStiffness = chosen
+                    onSettingsChanged?.invoke()
+                    rebuild()
+                }
+            }
+            KitSpring.attachPressSpring(pill, pressedScale = 0.92f) { prefs.springStiffness }
+            row.addView(pill)
+        }
+        wrapper.addView(row)
+        return wrapper
     }
 
     private fun buildMiniAppsCard(accent: Int, cardColor: Int, strokeColor: Int): View {
@@ -1001,7 +1132,7 @@ class SettingsView(
         orientation = LinearLayout.VERTICAL
         KitCompat.setBackgroundCompat(
             this,
-            KitCompat.createRoundRectDrawable(fillColor, KitCompat.dpF(context, 16f), KitCompat.dp(context, 1), strokeColor)
+            KitCompat.createRoundRectDrawable(fillColor, KitCompat.dpF(context, 24f), KitCompat.dp(context, 1), strokeColor)
         )
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = KitCompat.dp(context, 16)
@@ -1059,8 +1190,8 @@ class SettingsView(
                     this,
                     KitCompat.createRippleOrSelector(
                         context,
-                        KitCompat.createRoundRectDrawable(bgColor, KitCompat.dpF(context, 12f)),
-                        cornerRadiusDp = 12f
+                        KitCompat.createRoundRectDrawable(bgColor, KitCompat.dpF(context, 20f)),
+                        cornerRadiusDp = 20f
                     )
                 )
                 layoutParams = LayoutParams(0, KitCompat.dp(context, 48), 1f).apply {
@@ -1189,6 +1320,7 @@ class SettingsView(
                     layoutParams = cellLp
                     setOnClickListener {
                         prefs.useCustomAccent = false
+                        prefs.adaptiveWallpaperColor = false
                         prefs.accentPreset = preset
                         onSettingsChanged?.invoke()
                         rebuild()
@@ -1240,6 +1372,7 @@ class SettingsView(
             ColorPickerDialog.show(context, activeTheme.color) { pickedColor ->
                 prefs.customAccentColor = pickedColor
                 prefs.useCustomAccent = true
+                prefs.adaptiveWallpaperColor = false
                 onSettingsChanged?.invoke()
                 rebuild()
             }

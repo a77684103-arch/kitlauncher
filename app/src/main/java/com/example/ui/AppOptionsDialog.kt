@@ -69,7 +69,12 @@ object AppOptionsDialog {
             orientation = LinearLayout.VERTICAL
             KitCompat.setBackgroundCompat(
                 this,
-                KitCompat.createRoundRectDrawable(cardBg, KitCompat.dpF(context, 18f))
+                KitCompat.createRoundRectDrawable(
+                    cardBg,
+                    KitCompat.dpF(context, 24f),
+                    KitCompat.dp(context, 1),
+                    KitCompat.withAlpha(preset.color, if (prefs.launcherStyle.isGlass) 0x88 else 0x33)
+                )
             )
             setPadding(0, KitCompat.dp(context, 16), 0, KitCompat.dp(context, 10))
         }
@@ -233,7 +238,9 @@ object AppOptionsDialog {
         }
 
         dialog.window?.setBackgroundDrawable(KitCompat.createRoundRectDrawable(Color.TRANSPARENT, 0f))
+        dialog.window?.setDimAmount(0.42f)
         dialog.show()
+        KitSpring.springEnterCard(root, prefs.springStiffness, fromScale = 0.84f)
     }
 
     private fun showDockSlotPicker(

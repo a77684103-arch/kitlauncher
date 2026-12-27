@@ -10,6 +10,8 @@ import com.example.model.FolderData
 import com.example.model.GridPreset
 import com.example.model.IconSizePreset
 import com.example.model.IconStyle
+import com.example.model.LauncherStyle
+import com.example.model.SpringStiffness
 import com.example.model.WallpaperMode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -84,12 +86,36 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getInt(KEY_CUSTOM_ACCENT_COLOR, AccentPreset.VIOLET_GLOW.color) or 0xFF000000.toInt()
         set(value) = prefs.edit().putInt(KEY_CUSTOM_ACCENT_COLOR, value or 0xFF000000.toInt()).apply()
 
-    /** Active accent theme combining built-in preset or user-picked custom color. */
+    var launcherStyle: LauncherStyle
+        get() = LauncherStyle.fromName(prefs.getString(KEY_LAUNCHER_STYLE, LauncherStyle.N1X_GLASS.name))
+        set(value) {
+            prefs.edit().putString(KEY_LAUNCHER_STYLE, value.name).apply()
+            // Keep DrawerTheme in sync with Pixel Light/Dark/N1x Glass
+            drawerTheme = when (value) {
+                LauncherStyle.PIXEL_LIGHT -> DrawerTheme.LIGHT
+                LauncherStyle.PIXEL_DARK -> DrawerTheme.DARK
+                LauncherStyle.N1X_GLASS -> DrawerTheme.DARK
+            }
+        }
+
+    var springStiffness: SpringStiffness
+        get() = SpringStiffness.fromName(prefs.getString(KEY_SPRING_STIFFNESS, SpringStiffness.PIXEL.name))
+        set(value) = prefs.edit().putString(KEY_SPRING_STIFFNESS, value.name).apply()
+
+    var adaptiveWallpaperColor: Boolean
+        get() = prefs.getBoolean(KEY_ADAPTIVE_WP_COLOR, false)
+        set(value) = prefs.edit().putBoolean(KEY_ADAPTIVE_WP_COLOR, value).apply()
+
+    var adaptiveExtractedColor: Int
+        get() = prefs.getInt(KEY_ADAPTIVE_EXTRACTED_COLOR, AccentPreset.VIOLET_GLOW.color) or 0xFF000000.toInt()
+        set(value) = prefs.edit().putInt(KEY_ADAPTIVE_EXTRACTED_COLOR, value or 0xFF000000.toInt()).apply()
+
+    /** Active accent theme combining manual custom color, Material You wallpaper color, or preset. */
     val activeTheme: AccentTheme
-        get() = if (useCustomAccent) {
-            AccentTheme.fromCustomColor(customAccentColor)
-        } else {
-            AccentTheme.fromPreset(accentPreset)
+        get() = when {
+            useCustomAccent -> AccentTheme.fromCustomColor(customAccentColor)
+            adaptiveWallpaperColor -> AccentTheme.fromCustomColor(adaptiveExtractedColor, label = "Обои")
+            else -> AccentTheme.fromPreset(accentPreset)
         }
 
     var sortAscending: Boolean
@@ -451,6 +477,9 @@ class LauncherPrefs(context: Context) {
         root.put("accent", accentPreset.name)
         root.put("useCustomAccent", useCustomAccent)
         root.put("customAccentColor", customAccentColor)
+        root.put("launcherStyle", launcherStyle.name)
+        root.put("springStiffness", springStiffness.name)
+        root.put("adaptiveWallpaperColor", adaptiveWallpaperColor)
         root.put("sortAsc", sortAscending)
         root.put("replaceSystemApps", replaceSystemApps)
 
@@ -500,6 +529,13 @@ class LauncherPrefs(context: Context) {
             if (root.has("customAccentColor")) {
                 editor.putInt(KEY_CUSTOM_ACCENT_COLOR, root.optInt("customAccentColor", AccentPreset.VIOLET_GLOW.color) or 0xFF000000.toInt())
             }
+            if (root.has("launcherStyle")) {
+                editor.putString(KEY_LAUNCHER_STYLE, LauncherStyle.fromName(root.optString("launcherStyle")).name)
+            }
+            if (root.has("springStiffness")) {
+                editor.putString(KEY_SPRING_STIFFNESS, SpringStiffness.fromName(root.optString("springStiffness")).name)
+            }
+            editor.putBoolean(KEY_ADAPTIVE_WP_COLOR, root.optBoolean("adaptiveWallpaperColor", false))
             editor.putBoolean(KEY_SORT_ASC, root.optBoolean("sortAsc", true))
             editor.putBoolean(KEY_REPLACE_SYSTEM_APPS, root.optBoolean("replaceSystemApps", true))
             editor.putBoolean(KEY_INITIALIZED, true)
@@ -608,6 +644,10 @@ class LauncherPrefs(context: Context) {
         private const val KEY_ACCENT = "accent_preset"
         private const val KEY_USE_CUSTOM_ACCENT = "use_custom_accent"
         private const val KEY_CUSTOM_ACCENT_COLOR = "custom_accent_color"
+        private const val KEY_LAUNCHER_STYLE = "launcher_style"
+        private const val KEY_SPRING_STIFFNESS = "spring_stiffness"
+        private const val KEY_ADAPTIVE_WP_COLOR = "adaptive_wallpaper_color"
+        private const val KEY_ADAPTIVE_EXTRACTED_COLOR = "adaptive_extracted_color"
         private const val KEY_SORT_ASC = "sort_asc"
         private const val KEY_INITIALIZED = "initialized_defaults"
         private const val KEY_MINI_APPS_ADDED = "added_mini_apps_folder"

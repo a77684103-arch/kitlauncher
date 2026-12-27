@@ -7,6 +7,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
@@ -44,6 +45,11 @@ class AppDrawerView(
     var onRefreshClick: (() -> Unit)? = null
     var onAppClick: ((AppEntry) -> Unit)? = null
     var onAppLongClick: ((AppEntry) -> Unit)? = null
+    var onDragProgress: ((Float) -> Unit)? = null
+
+    private var pullDownStartY = -1f
+    private var isPullingToClose = false
+    private var pullSpringHandle: KitSpring.Handle? = null
 
     private val titleText: TextView
     private val countPill: TextView
@@ -279,6 +285,62 @@ class AppDrawerView(
                     totalItemCount: Int
                 ) = Unit
             })
+            setOnTouchListener { v, ev ->
+                val atTop = gridView.childCount == 0 ||
+                    (gridView.firstVisiblePosition == 0 && gridView.getChildAt(0).top >= gridView.paddingTop - 2)
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        pullDownStartY = ev.rawY
+                        isPullingToClose = false
+                        pullSpringHandle?.cancel()
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (pullDownStartY >= 0f && atTop) {
+                            val dy = ev.rawY - pullDownStartY
+                            if (dy > KitCompat.dpF(context, 10f)) {
+                                isPullingToClose = true
+                                val rubber = KitSpring.rubberBand(dy, height.toFloat().coerceAtLeast(400f), 0.65f)
+                                this@AppDrawerView.translationY = rubber
+                                val progress = (1f - (dy / KitCompat.dpF(context, 300f))).coerceIn(0f, 1f)
+                                onDragProgress?.invoke(progress)
+                                return@setOnTouchListener true
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (isPullingToClose) {
+                            val dy = ev.rawY - pullDownStartY
+                            val dismissThreshold = KitCompat.dpF(context, 120f)
+                            pullDownStartY = -1f
+                            isPullingToClose = false
+                            if (dy > dismissThreshold) {
+                                hideKeyboard()
+                                onCloseClick?.invoke()
+                            } else {
+                                pullSpringHandle?.cancel()
+                                pullSpringHandle = KitSpring.animate(
+                                    from = this@AppDrawerView.translationY,
+                                    to = 0f,
+                                    config = prefs.springStiffness,
+                                    onUpdate = { y ->
+                                        this@AppDrawerView.translationY = y
+                                        val prog = (1f - (y / KitCompat.dpF(context, 280f))).coerceIn(0f, 1f)
+                                        onDragProgress?.invoke(prog)
+                                    },
+                                    onEnd = {
+                                        this@AppDrawerView.translationY = 0f
+                                        onDragProgress?.invoke(1f)
+                                    }
+                                )
+                            }
+                            return@setOnTouchListener true
+                        }
+                        pullDownStartY = -1f
+                    }
+                }
+                v.onTouchEvent(ev)
+                false
+            }
         }
 
         emptyState = LinearLayout(context).apply {
@@ -386,23 +448,34 @@ class AppDrawerView(
         val baseCols = prefs.gridPreset.cols
         gridView.numColumns = if (lastLandscape == true) (baseCols + 2).coerceAtMost(7) else baseCols
 
-        val bgColor = when (theme) {
-            DrawerTheme.AMOLED -> 0xFA000000.toInt()
-            DrawerTheme.DARK -> KitCompat.withAlpha(preset.bgDeep, 0xF2)
-            DrawerTheme.LIGHT -> 0xF5F4F1FA.toInt()
+        val style = prefs.launcherStyle
+        val isGlass = style == com.example.model.LauncherStyle.N1X_GLASS
+        val bgColor = when {
+            theme == DrawerTheme.AMOLED -> 0xE8000000.toInt()
+            isGlass -> KitCompat.withAlpha(preset.bgDeep, 0xDF)
+            isDark -> 0xE614131A.toInt()
+            else -> 0xEBF6F3FA.toInt()
         }
-        val fgColor = if (isDark) 0xFFF3E8FF.toInt() else 0xFF1A102B.toInt()
-        val mutedColor = if (isDark) 0xB3E2E8F0.toInt() else 0xFF6B5A82.toInt()
-        val cardColor = if (isDark) KitCompat.withAlpha(accentColor, 0x22) else 0xFFFFFFFF.toInt()
-        val borderColor = if (isDark) KitCompat.withAlpha(accentColor, 0x55) else 0x22000000
-        val rippleColor = if (isDark) KitCompat.withAlpha(accentColor, 0x33) else 0x22000000
+        val fgColor = if (isDark) 0xFFF3E8FF.toInt() else 0xFF1D1B20.toInt()
+        val mutedColor = if (isDark) 0xB8E6E1E5.toInt() else 0xFF5F5B66.toInt()
+        val cardColor = when {
+            isGlass -> KitCompat.withAlpha(accentColor, 0x24)
+            isDark -> 0xFF25232E.toInt()
+            else -> 0xFFFFFFFF.toInt()
+        }
+        val borderColor = when {
+            isGlass -> KitCompat.withAlpha(accentColor, 0x66)
+            isDark -> 0x1EFFFFFF
+            else -> 0x18000000
+        }
+        val rippleColor = if (isDark) KitCompat.withAlpha(accentColor, 0x33) else 0x20000000
 
         setBackgroundColor(bgColor)
         titleText.setTextColor(fgColor)
-        countPill.setTextColor(if (isDark) 0xFFE6F4FA.toInt() else 0xFF1A2332.toInt())
+        countPill.setTextColor(if (isDark) 0xFFE6F4FA.toInt() else 0xFF1D1B20.toInt())
         KitCompat.setBackgroundCompat(
             countPill,
-            KitCompat.createRoundRectDrawable(cardColor, KitCompat.dpF(context, 10f), KitCompat.dp(context, 1), borderColor)
+            KitCompat.createRoundRectDrawable(cardColor, KitCompat.dpF(context, 14f), KitCompat.dp(context, 1), borderColor)
         )
 
         sortIcon.setImageDrawable(VectorIconDrawable(KitIcon.SORT, fgColor))
@@ -422,7 +495,7 @@ class AppDrawerView(
 
         KitCompat.setBackgroundCompat(
             searchContainer,
-            KitCompat.createRoundRectDrawable(cardColor, KitCompat.dpF(context, 24f), KitCompat.dp(context, 1), borderColor)
+            KitCompat.createRoundRectDrawable(cardColor, KitCompat.dpF(context, 28f), KitCompat.dp(context, 1), borderColor)
         )
         searchInput.setTextColor(fgColor)
         searchInput.setHintTextColor(mutedColor)

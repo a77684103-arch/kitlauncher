@@ -69,9 +69,9 @@ object FolderDialog {
                 this,
                 KitCompat.createRoundRectDrawable(
                     cardBg,
-                    KitCompat.dpF(context, 22f),
+                    KitCompat.dpF(context, 28f),
                     KitCompat.dp(context, 1.2f).coerceAtLeast(1),
-                    KitCompat.withAlpha(accent, 0x88)
+                    KitCompat.withAlpha(accent, if (prefs.launcherStyle.isGlass) 0x99 else 0x44)
                 )
             )
             setPadding(
@@ -269,6 +269,13 @@ object FolderDialog {
                             }
                         })
                         row.addView(cell)
+                        KitSpring.attachPressSpring(cell, 0.90f) { prefs.springStiffness }
+                        cell.scaleX = 0.65f
+                        cell.scaleY = 0.65f
+                        cell.alpha = 0f
+                        cell.postDelayed({
+                            KitSpring.springEnterCard(cell, prefs.springStiffness, fromScale = 0.65f)
+                        }, (idx.coerceAtMost(8) * 24L))
                     } else {
                         row.addView(View(context).apply { layoutParams = lp })
                     }
@@ -284,8 +291,10 @@ object FolderDialog {
             .setView(root)
             .create()
         dialog.window?.setBackgroundDrawable(KitCompat.createRoundRectDrawable(Color.TRANSPARENT, 0f))
+        dialog.window?.setDimAmount(0.45f)
         dialogHolder[0] = dialog
         dialog.show()
+        KitSpring.springEnterCard(root, prefs.springStiffness, fromScale = 0.80f)
     }
 
     fun showRenameDialog(

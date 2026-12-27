@@ -111,6 +111,31 @@ enum class IconStyle {
     }
 }
 
+enum class LauncherStyle {
+    PIXEL_LIGHT,
+    PIXEL_DARK,
+    N1X_GLASS;
+
+    val isDark: Boolean get() = this != PIXEL_LIGHT
+    val isGlass: Boolean get() = this == N1X_GLASS
+
+    companion object {
+        fun fromName(name: String?): LauncherStyle =
+            values().firstOrNull { it.name == name } ?: N1X_GLASS
+    }
+}
+
+enum class SpringStiffness(val stiffness: Float, val dampingRatio: Float) {
+    SOFT(250f, 0.70f),
+    PIXEL(420f, 0.80f),
+    SNAPPY(650f, 0.88f);
+
+    companion object {
+        fun fromName(name: String?): SpringStiffness =
+            values().firstOrNull { it.name == name } ?: PIXEL
+    }
+}
+
 data class AccentTheme(
     val color: Int,
     val bgDeep: Int,

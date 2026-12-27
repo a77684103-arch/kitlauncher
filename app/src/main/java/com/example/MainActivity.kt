@@ -7,12 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.Toast
 import com.example.data.AppRepository
@@ -27,6 +27,7 @@ import com.example.ui.AppOptionsDialog
 import com.example.ui.FolderDialog
 import com.example.ui.HomeScreenView
 import com.example.ui.KitCompat
+import com.example.ui.KitSpring
 import com.example.ui.SettingsView
 import com.example.ui.SystemInsets
 import com.example.ui.mini.MiniAppScreen
@@ -68,6 +69,8 @@ class MainActivity : Activity() {
     private var isDrawerOpen = false
     private var isSettingsOpen = false
     private var receiversRegistered = false
+    private var lastLaunchSourceRect: Rect? = null
+    private var lastAdaptiveMode: WallpaperMode? = null
 
     private val statsHandler = Handler(Looper.getMainLooper())
     private val statsRunnable = object : Runnable {
@@ -125,7 +128,8 @@ class MainActivity : Activity() {
                     Toast.makeText(this@MainActivity, R.string.toast_music_missing, Toast.LENGTH_SHORT).show()
                 }
             }
-            onAppClick = { entry -> launchEntry(entry) }
+            onAppClick = { entry -> launchEntry(entry, null) }
+            onAppClickFromView = { entry, sourceView -> launchEntry(entry, sourceView) }
             onAppLongClick = { entry, isDock, slotIdx ->
                 showAppOptions(entry, isDock, slotIdx, fromFolderId = null)
             }
@@ -143,18 +147,31 @@ class MainActivity : Activity() {
             visibility = View.GONE
             onCloseClick = { closeDrawer() }
             onSettingsClick = { openSettings() }
+            onDragProgress = { progress -> homeView.setBackdropBlurProgress(progress) }
             onRefreshClick = {
                 repo.clearIconCache()
                 reloadApps(showToast = true)
             }
-            onAppClick = { entry -> launchEntry(entry) }
+            onAppClick = { entry -> launchEntry(entry, null) }
             onAppLongClick = { entry -> showAppOptions(entry, false, -1, fromFolderId = null) }
         }
 
         settingsView = SettingsView(this, prefs, repo).apply {
             visibility = View.GONE
             onClose = { closeSettings() }
-            onSettingsChanged = { applyAllAppearance() }
+            onSettingsChanged = {
+                applyAllAppearance()
+                if (prefs.adaptiveWallpaperColor && lastAdaptiveMode != prefs.wallpaperMode) {
+                    refreshAdaptiveWallpaperColor(force = false)
+                }
+            }
+            onAdaptiveColorChanged = { enabled ->
+                if (enabled) {
+                    refreshAdaptiveWallpaperColor(force = true)
+                } else {
+                    applyAllAppearance()
+                }
+            }
             onOpenHiddenApps = {
                 closeSettings()
                 drawerView.openTab(DrawerTab.HIDDEN)
@@ -226,6 +243,9 @@ class MainActivity : Activity() {
         }
 
         registerReceivers()
+        if (prefs.adaptiveWallpaperColor) {
+            refreshAdaptiveWallpaperColor(force = false)
+        }
         reloadApps(showToast = false)
     }
 
@@ -338,6 +358,7 @@ class MainActivity : Activity() {
                 if (ok) {
                     prefs.wallpaperMode = WallpaperMode.CUSTOM_GALLERY
                     homeView.reloadCustomWallpaper()
+                    if (prefs.adaptiveWallpaperColor) refreshAdaptiveWallpaperColor(force = true)
                     if (isSettingsOpen) settingsView.rebuild()
                     val isDark = prefs.drawerTheme != DrawerTheme.LIGHT
                     val themeRes = if (isDark) AlertDialog.THEME_DEVICE_DEFAULT_DARK else AlertDialog.THEME_DEVICE_DEFAULT_LIGHT
@@ -941,11 +962,40 @@ class MainActivity : Activity() {
         drawerView.applyAppearance()
     }
 
-    private fun launchEntry(entry: AppEntry) {
+    private fun refreshAdaptiveWallpaperColor(force: Boolean) {
+        val mode = prefs.wallpaperMode
+        if (!force && lastAdaptiveMode == mode) return
+        lastAdaptiveMode = mode
+        val customFile = prefs.getCustomWallpaperFile()
+        Thread {
+            val extracted = KitCompat.extractWallpaperAccentColor(
+                context = this,
+                mode = mode,
+                customFile = customFile,
+                builtinResId = R.drawable.img_kitkat_wallpaper
+            )
+            runOnUiThread {
+                if (extracted != null) {
+                    prefs.adaptiveExtractedColor = extracted
+                }
+                if (prefs.adaptiveWallpaperColor) {
+                    applyAllAppearance()
+                    if (isSettingsOpen) settingsView.rebuild()
+                }
+            }
+        }.start()
+    }
+
+    private fun launchEntry(entry: AppEntry, sourceView: View? = null) {
         val miniType = MiniAppType.fromEntry(entry)
             ?: if (prefs.replaceSystemApps) MiniApps.findReplacedType(entry) else null
         if (miniType != null) {
-            openMiniApp(miniType)
+            val sourceRect = sourceView?.let { v ->
+                Rect().also { r ->
+                    if (!v.getGlobalVisibleRect(r)) return@let null
+                }
+            }
+            openMiniApp(miniType, sourceRect)
             return
         }
         if (!repo.launchApp(entry)) {
@@ -953,7 +1003,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openMiniApp(type: MiniAppType) {
+    private fun openMiniApp(type: MiniAppType, sourceRect: Rect? = null) {
+        val isFreshLaunch = activeMiniView == null
+        if (isFreshLaunch) {
+            lastLaunchSourceRect = sourceRect
+        }
         activeMiniScreen?.onRelease()
         miniAppHost.removeAllViews()
 
@@ -969,6 +1023,7 @@ class MainActivity : Activity() {
                 onWallpaperSaved = {
                     prefs.wallpaperMode = WallpaperMode.CUSTOM_GALLERY
                     homeView.reloadCustomWallpaper()
+                    if (prefs.adaptiveWallpaperColor) refreshAdaptiveWallpaperColor(force = true)
                     if (isSettingsOpen) settingsView.rebuild()
                 }
             )
@@ -983,6 +1038,7 @@ class MainActivity : Activity() {
                 onWallpaperSaved = {
                     prefs.wallpaperMode = WallpaperMode.CUSTOM_GALLERY
                     homeView.reloadCustomWallpaper()
+                    if (prefs.adaptiveWallpaperColor) refreshAdaptiveWallpaperColor(force = true)
                     if (isSettingsOpen) settingsView.rebuild()
                 }
             )
@@ -1000,15 +1056,22 @@ class MainActivity : Activity() {
         activeMiniScreen = screen
 
         miniAppHost.addView(view)
-        miniAppHost.visibility = View.VISIBLE
-        miniAppHost.alpha = 0f
-        miniAppHost.translationY = KitCompat.dpF(this, 36f)
-        miniAppHost.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setDuration(200)
-            .setInterpolator(DecelerateInterpolator(1.5f))
-            .start()
+        if (isFreshLaunch) {
+            KitSpring.springLaunchMorph(
+                overlay = miniAppHost,
+                sourceRect = sourceRect,
+                config = prefs.springStiffness,
+                onProgress = { progress -> homeView.setBackdropBlurProgress(progress) }
+            )
+        } else {
+            miniAppHost.visibility = View.VISIBLE
+            miniAppHost.alpha = 1f
+            miniAppHost.scaleX = 1f
+            miniAppHost.scaleY = 1f
+            miniAppHost.translationX = 0f
+            miniAppHost.translationY = 0f
+            homeView.setBackdropBlurProgress(1f)
+        }
     }
 
     private fun closeMiniApp() {
@@ -1016,18 +1079,21 @@ class MainActivity : Activity() {
         activeMiniScreen = null
         activeMiniView = null
         screen.onRelease()
+        val rect = lastLaunchSourceRect
 
-        miniAppHost.animate()
-            .alpha(0f)
-            .translationY(KitCompat.dpF(this, 28f))
-            .setDuration(150)
-            .withEndAction {
+        KitSpring.springCloseMorph(
+            overlay = miniAppHost,
+            targetRect = rect,
+            config = prefs.springStiffness,
+            onProgress = { progress -> homeView.setBackdropBlurProgress(progress) },
+            onEnd = {
                 if (activeMiniView == null) {
                     miniAppHost.removeAllViews()
                     miniAppHost.visibility = View.GONE
+                    lastLaunchSourceRect = null
                 }
             }
-            .start()
+        )
     }
 
     private fun showAppOptions(
@@ -1129,18 +1195,15 @@ class MainActivity : Activity() {
     private fun openDrawer(focusSearch: Boolean) {
         if (!isDrawerOpen) {
             isDrawerOpen = true
-            drawerView.visibility = View.VISIBLE
-            drawerView.alpha = 0f
-            drawerView.translationY = KitCompat.dpF(this, 48f)
-            drawerView.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(220)
-                .setInterpolator(DecelerateInterpolator(1.6f))
-                .withEndAction {
-                    if (focusSearch) drawerView.focusSearch()
+            KitSpring.springOpenOverlay(
+                overlay = drawerView,
+                fromTranslationY = KitCompat.dpF(this, 72f),
+                config = prefs.springStiffness,
+                onProgress = { progress -> homeView.setBackdropBlurProgress(progress) },
+                onEnd = {
+                    if (isDrawerOpen && focusSearch) drawerView.focusSearch()
                 }
-                .start()
+            )
         } else if (focusSearch) {
             drawerView.focusSearch()
         }
@@ -1150,47 +1213,46 @@ class MainActivity : Activity() {
         if (!isDrawerOpen) return
         isDrawerOpen = false
         drawerView.hideKeyboard()
-        drawerView.animate()
-            .alpha(0f)
-            .translationY(KitCompat.dpF(this, 40f))
-            .setDuration(180)
-            .withEndAction {
+        KitSpring.springCloseOverlay(
+            overlay = drawerView,
+            toTranslationY = KitCompat.dpF(this, 64f),
+            config = prefs.springStiffness,
+            onProgress = { progress -> homeView.setBackdropBlurProgress(progress) },
+            onEnd = {
                 if (!isDrawerOpen) {
                     drawerView.visibility = View.GONE
                     drawerView.clearSearch()
                 }
             }
-            .start()
+        )
     }
 
     private fun openSettings() {
         if (isSettingsOpen) return
         isSettingsOpen = true
         settingsView.rebuild()
-        settingsView.visibility = View.VISIBLE
-        settingsView.alpha = 0f
-        settingsView.translationY = KitCompat.dpF(this, 32f)
-        settingsView.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setDuration(200)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
+        KitSpring.springOpenOverlay(
+            overlay = settingsView,
+            fromTranslationY = KitCompat.dpF(this, 44f),
+            config = prefs.springStiffness,
+            onProgress = { progress -> homeView.setBackdropBlurProgress(progress * 0.85f) }
+        )
     }
 
     private fun closeSettings() {
         if (!isSettingsOpen) return
         isSettingsOpen = false
-        settingsView.animate()
-            .alpha(0f)
-            .translationY(KitCompat.dpF(this, 24f))
-            .setDuration(160)
-            .withEndAction {
+        KitSpring.springCloseOverlay(
+            overlay = settingsView,
+            toTranslationY = KitCompat.dpF(this, 36f),
+            config = prefs.springStiffness,
+            onProgress = { progress -> homeView.setBackdropBlurProgress(progress * 0.85f) },
+            onEnd = {
                 if (!isSettingsOpen) {
                     settingsView.visibility = View.GONE
                 }
             }
-            .start()
+        )
     }
 
     private fun launchGalleryImportPicker() {
